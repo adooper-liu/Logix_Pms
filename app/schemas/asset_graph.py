@@ -141,10 +141,38 @@ class EvidenceClaimListOut(BaseModel):
     labels: Dict[str, Dict[str, str]] = {}
 
 
+class GapEntryOut(BaseModel):
+    view: str
+    label: str
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class GapContextOut(BaseModel):
+    process_id: int
+    model_version_id: Optional[int] = None
+    profile: str
+    activity_ids: List[int] = Field(default_factory=list)
+    node_keys: List[str] = Field(default_factory=list)
+
+
+class GapAffectedOut(BaseModel):
+    activity_id: int
+    activity_code: str
+    activity_name: str
+    node_keys: List[str] = Field(default_factory=list)
+
+
 class ReadinessBlockerOut(BaseModel):
     code: str
     message: str
     targets: List[str] = []
+    title: Optional[str] = None
+    reason: Optional[str] = None
+    action: Optional[str] = None
+    entry: Optional[GapEntryOut] = None
+    completion: Optional[str] = None
+    context: Optional[GapContextOut] = None
+    affected: List[GapAffectedOut] = Field(default_factory=list)
 
 
 class AssetReadinessOut(BaseModel):

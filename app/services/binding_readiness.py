@@ -747,9 +747,9 @@ def binding_gate(
 ):
     """仅投影原四面结果；不保存就绪状态，不替代原来源授权。"""
     from app.models.process import ProcessModelVersion
-    from app.schemas.asset_graph import ReadinessBlockerOut
     from app.schemas.binding_readiness import BindingGateOut
     from app.services import binding_snapshot
+    from app.services.gap_contract import describe_gap
 
     if profile not in PROFILES:
         raise HTTPException(400, "无效绑定用途")
@@ -765,7 +765,33 @@ def binding_gate(
     blockers = []
 
     def block(code, message, targets=()):
-        blockers.append(ReadinessBlockerOut(code=code, message=message, targets=list(targets)))
+        activity_ids_for_gap = {
+            activity_id
+            for activity_id in selected
+            if any(
+                target == "activity:" + str(activity_id)
+                or target.startswith("activity:" + str(activity_id) + " ")
+                for target in targets
+            )
+        }
+        gap_activities = [a for a in activities if a.activity_id in activity_ids_for_gap]
+        gap_nodes = [
+            node
+            for node in nodes
+            if node.activity_ids and set(node.activity_ids).intersection(activity_ids_for_gap)
+        ]
+        blockers.append(
+            describe_gap(
+                code,
+                message,
+                targets,
+                process_id=process_id,
+                model_version_id=data.model_version_id,
+                profile=profile,
+                activities=gap_activities,
+                nodes=gap_nodes,
+            )
+        )
 
     if not nodes or not activities:
         block("BINDING_SCOPE_EMPTY", "没有可核对的已实现活动与节点。")
@@ -816,7 +842,9 @@ def binding_gate(
             "profile": profile,
             "model_version_id": data.model_version_id,
             "activities": current["activities"],
-            "blockers": [b.model_dump() for b in blockers],
+            "blockers": [
+                {"code": b.code, "message": b.message, "targets": b.targets} for b in blockers
+            ],
             "consistency": consistency,
         }
     )
@@ -831,3 +859,35 @@ def binding_gate(
         fingerprint=fingerprint,
         ready=not blockers,
     )
+
+
+def gap_status(
+    db: Session,
+    process_id: int,
+    code: str,
+    *,
+    model_version_id: Optional[int] = None,
+    profile: str,
+    user: Optional[User] = None,
+):
+    """Re-read one gap from the same binding gate and expose its current status."""
+    from app.services.gap_contract import DEFINITIONS
+
+    if code not in DEFINITIONS:
+        raise HTTPException(400, "未知绑定缺口")
+    gate = binding_gate(
+        db,
+        process_id,
+        user,
+        profile=profile,
+        model_version_id=model_version_id,
+    )
+    remaining_codes = [item.code for item in gate.blockers]
+    return {
+        "code": code,
+        "resolved": code not in remaining_codes,
+        "remaining_codes": remaining_codes,
+        "process_id": process_id,
+        "model_version_id": gate.model_version_id,
+        "profile": profile,
+    }

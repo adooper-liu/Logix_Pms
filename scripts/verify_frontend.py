@@ -10,12 +10,16 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.request import urlopen
 
+from frontend_test_app import isolated_app
 from playwright.sync_api import sync_playwright
+from verification_target import validate_write_target
 from verify_binding_gates import verify_binding_gates
 from verify_binding_p1 import verify_binding_p1
 from verify_binding_p2 import verify_binding_p2
@@ -87,8 +91,20 @@ def check(name: str, fn) -> None:
 
 
 def main() -> int:
-    base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8123"
-    out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("_screenshots")
+    external = len(sys.argv) > 1
+    if external:
+        base = sys.argv[1]
+        out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("_screenshots")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with urlopen(base + "/health", timeout=10) as response:
+            health = json.load(response)
+        validate_write_target(base, health)
+        return _run_checks(base, out_dir)
+    with isolated_app() as (base, folder):
+        return _run_checks(base, folder / "screenshots")
+
+
+def _run_checks(base: str, out_dir: Path) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     console_errors: list[str] = []
@@ -113,6 +129,9 @@ def main() -> int:
             ),
         )
 
+        with urlopen(base + "/health", timeout=10) as health_response:
+            health = json.load(health_response)
+        validate_write_target(base, health)
         page.goto(base + "/", wait_until="networkidle")
         page.wait_for_timeout(400)
 

@@ -548,6 +548,7 @@ def readiness(db: Session, process: ProcessArch, user: Optional[User] = None) ->
     decision_nodes = [node for node in nodes if node.node_type == "DECISION"]
 
     from app.services import binding_readiness
+    from app.services.gap_contract import describe_gap
 
     binding = binding_readiness.activity_bindings(db, process.id, user, model_version_id=version_id)
     gate = binding_readiness.binding_gate(
@@ -622,9 +623,13 @@ def readiness(db: Session, process: ProcessArch, user: Optional[User] = None) ->
     blockers: List[ReadinessBlockerOut] = []
     if not versioned:
         blockers.append(
-            ReadinessBlockerOut(
-                code="MODEL_NOT_VERSIONED",
-                message="没有已发布的模型版本；请先在流程设计器发布。",
+            describe_gap(
+                "MODEL_NOT_VERSIONED",
+                "没有已发布的模型版本；请先在流程设计器发布。",
+                (),
+                process_id=process.id,
+                model_version_id=version_id,
+                profile="ASSET",
             )
         )
     blockers.extend(gate.blockers)
@@ -635,18 +640,24 @@ def readiness(db: Session, process: ProcessArch, user: Optional[User] = None) ->
     ]
     if unresolved_groups or unresolved_claims:
         blockers.append(
-            ReadinessBlockerOut(
-                code="EVIDENCE_CONFLICT",
-                message="存在未裁决的证据冲突；草稿可生成，但不允许生效。",
-                targets=unresolved_groups or [str(claim.id) for claim in unresolved_claims],
+            describe_gap(
+                "EVIDENCE_CONFLICT",
+                "存在未裁决的证据冲突；草稿可生成，但不允许生效。",
+                unresolved_groups or [str(claim.id) for claim in unresolved_claims],
+                process_id=process.id,
+                model_version_id=version_id,
+                profile="ASSET",
             )
         )
     if expired:
         blockers.append(
-            ReadinessBlockerOut(
-                code="EVIDENCE_EXPIRED",
-                message=f"{len(expired)} 条证据已过期；请续证或重新采集。",
-                targets=[f"claim:{claim.id}" for claim in expired],
+            describe_gap(
+                "EVIDENCE_EXPIRED",
+                f"{len(expired)} 条证据已过期；请续证或重新采集。",
+                [f"claim:{claim.id}" for claim in expired],
+                process_id=process.id,
+                model_version_id=version_id,
+                profile="ASSET",
             )
         )
 
