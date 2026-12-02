@@ -7,7 +7,7 @@
  */
 import { esc, fmtDateTime, tipHelp } from '../core/format.js';
 import { pageShell, foldCard, sideCard } from '../core/layout.js';
-import { toast, openModal, closeModal, confirmDialog, viewEl, on } from '../core/ui.js';
+import { toast, openModal, closeModal, modalAlive, confirmDialog, viewEl, on } from '../core/ui.js';
 import { state } from '../core/state.js';
 import { renderAsync, go, urlParams } from '../core/router.js';
 import { canWrite, canManage } from '../core/auth.js';
@@ -452,13 +452,10 @@ function paintPicker(rows) {
 
 function overviewHtml(readiness, operating, blockers, writable, gate5) {
   const metrics = readiness.metrics || {};
-  const gate5Blocked = gate5?.status === 'BLOCKED';
-  const nextAction = gate5Blocked
-    ? `先补齐责任闭合：${gate5.next_actions?.[0] || '查看 Gate 5 阻断'}`
-    : readiness.next_action;
-  const missing = gate5Blocked
-    ? '责任闭合未完成'
-    : blockers.length ? `${blockers.length} 项待处理` : '没有阻断';
+  const nextAction = readiness.next_action;
+  const missing = blockers.length
+    ? `${blockers.length} 项资产条件待核对`
+    : '没有待核对的资产条件';
   const operatingGate = operating?.gates?.find((gate) => gate.key === 'GATE_1');
   const operatingHtml = operating
     ? `<div class="note mt"><div class="between"><b>流程经营状态</b>
@@ -483,19 +480,19 @@ function overviewHtml(readiness, operating, blockers, writable, gate5) {
       <div class="card" style="padding:16px 18px">
         <div class="tiny muted">下一步做什么</div>
         <h3 style="margin:6px 0">${esc(nextAction)}</h3>
-        <div class="tiny muted">${writable ? '可生成草稿；提交评审前会重新跑阻断。' : '当前角色只读。'}</div>
+        <div class="tiny muted">${readiness.can_generate_draft ? '草稿不等于评审通过或正式运行可用。' : '请先补齐资产生成条件。'}${writable ? '' : ' 当前角色只读。'}</div>
       </div>
     </div>
-    ${gate5 ? renderGate5(gate5) : ''}
     ${foldCard('资产明细与专家核对', `${operatingHtml}
+      ${foldCard('责任核对', gate5 ? renderGate5(gate5) : '<div class="note">责任核对暂不可用；不影响资产生成结论，请稍后重试。</div>', { open: false })}
       <div class="asset-expert">
       <div class="grid" style="grid-template-columns:repeat(6,1fr);gap:10px;margin-top:12px">
-        <div class="kpi"><div class="num">${metrics.activity_nodes || 0}</div><div class="lab">活动节点</div></div>
-        <div class="kpi"><div class="num">${metrics.mapped_activities || 0}</div><div class="lab">已映射</div></div>
-        <div class="kpi"><div class="num">${metrics.owner_ready || 0}</div><div class="lab">有责任角色</div></div>
-        <div class="kpi"><div class="num">${metrics.carrier_ready || 0}</div><div class="lab">有表单载体</div></div>
-        <div class="kpi"><div class="num">${metrics.rule_ready || 0}</div><div class="lab">规则就绪</div></div>
-        <div class="kpi"><div class="num">${metrics.claims_total || 0}</div><div class="lab">证据主张</div></div>
+        <div class="kpi"><div class="num">${metrics.activity_nodes || 0}</div><div class="lab">活动节点</div><button class="btn-sm mt" data-act="asset.metric" data-kind="nodes">查看模型</button></div>
+        <div class="kpi"><div class="num">${metrics.mapped_activities || 0}</div><div class="lab">已映射</div><button class="btn-sm mt" data-act="asset.metric" data-kind="mapping">查看映射</button></div>
+        <div class="kpi"><div class="num">${metrics.owner_ready || 0}</div><div class="lab">有责任角色</div><button class="btn-sm mt" data-act="asset.metric" data-kind="responsibility">核对责任</button></div>
+        <div class="kpi"><div class="num">${metrics.carrier_ready || 0}</div><div class="lab">有表单载体</div><button class="btn-sm mt" data-act="asset.metric" data-kind="forms">查看表单</button></div>
+        <div class="kpi"><div class="num">${metrics.rule_ready || 0}</div><div class="lab">规则就绪</div><button class="btn-sm mt" data-act="asset.metric" data-kind="rules">查看分支规则</button></div>
+        <div class="kpi"><div class="num">${metrics.claims_total || 0}</div><div class="lab">证据主张</div><button class="btn-sm mt" data-act="asset.metric" data-kind="claims">查看证据</button></div>
       </div>
       </div>
       <div data-asset-blockers tabindex="-1">
@@ -534,7 +531,7 @@ function paintAsset(_pid, data) {
     title: `${esc(readiness.process_code)} ${esc(readiness.process_name)}`,
     badge: `<span class="tag t-blu">L3</span>
       <span class="tag ${readiness.versioned ? 't-grn' : 't-yel'}">${esc(stateLabel)}</span>
-      <button type="button" class="btn-sm tag ${blockers.length ? 't-yel' : 't-grn'}" data-act="asset.showBlockers">资产待处理 ${blockers.length} 项</button>`,
+      <button type="button" class="btn-sm tag ${blockers.length ? 't-yel' : 't-grn'}" data-act="asset.showBlockers">资产待核对 ${blockers.length} 项</button>`,
     subtitle: '一条流程的模型、资产、证据与日志都在这里。',
     tip: tipHelp(
       '关系与证据可在本页维护；阻断也可去设计器、执行运行配置或分析页处理。'
@@ -2029,6 +2026,44 @@ on('asset.tab', ({ tab }) => {
   if (!tab || !ASSET().data) return;
   ASSET().tab = tab;
   paintAsset(ASSET().processId, ASSET().data);
+});
+on('asset.metric', async ({ kind }) => {
+  const pid = ASSET().processId;
+  if (!pid) return;
+  if (kind === 'nodes' || kind === 'rules') {
+    go('designer', { params: { process: pid, tab: 'model' }, push: true });
+    return;
+  }
+  if (kind === 'forms') {
+    go('execution', { params: { process: pid, tab: 'config', focus: 'forms' }, push: true });
+    return;
+  }
+  if (kind === 'responsibility') {
+    const card = viewEl().querySelector('[data-gate5-readiness]');
+    if (!card) { toast('责任核对暂不可用，请刷新后重试', true); return; }
+    let parent = card.parentElement;
+    while (parent && parent !== viewEl()) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+      parent = parent.parentElement;
+    }
+    card.scrollIntoView({ block: 'start', behavior: 'auto' });
+    return;
+  }
+  if (kind !== 'mapping' && kind !== 'claims') return;
+  const title = kind === 'mapping' ? '架构关系' : '证据主张';
+  const ticket = openModal(title, '<div class="empty">正在加载…</div>');
+  try {
+    const result = await GET(`/processes/${pid}/${kind === 'mapping' ? 'architecture-map' : 'evidence-claims'}`);
+    if (!modalAlive(ticket) || ASSET().processId !== pid) return;
+    if (kind === 'mapping') ASSET().map = result;
+    else ASSET().claims = result;
+    openModal(title, kind === 'mapping' ? relationHtml(result) : claimHtml(result),
+      '<button class="btn btn-g" data-act="ui.close">关闭</button>', true, { replace: true });
+  } catch (error) {
+    if (!modalAlive(ticket)) return;
+    openModal(title, `<div class="empty">${esc(errorText(error))}</div>`,
+      '<button class="btn btn-g" data-act="ui.close">关闭</button>', true, { replace: true });
+  }
 });
 on('asset.showBlockers', () => {
   const target = viewEl().querySelector('[data-asset-blockers]');

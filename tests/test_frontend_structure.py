@@ -29,8 +29,10 @@ def test_asset_page_uses_one_primary_topic_and_defers_expert_sections():
     src = (JS_ROOT / "views" / "asset.js").read_text(encoding="utf-8")
     assert "readiness.can_generate_draft" in src
     assert "asset-primary" in src
-    assert "asset-expert" in src
-    assert "Gate 5" in src
+    assert "foldCard('资产明细与专家核对'" in src
+    assert "renderGate5(gate5)" in src
+    assert "foldCard('责任核对'" in src
+    assert "{ open: true })}" in src
     assert "运营与治理" not in src
 
 
@@ -41,7 +43,8 @@ def test_gate5_readiness_is_wired_into_asset_and_execution_entrypoints():
     assert "/gate5/readiness" in asset
     assert "/gate5/readiness" in execution
     assert "renderGate5" in shared
-    assert "${gate5 ? renderGate5(gate5) : ''}" in asset
+    assert "renderGate5(gate5)" in asset
+    assert "foldCard('责任核对'" in asset
     assert "${renderGate5(readiness)}" not in asset
     assert "${cfgProcess && d.gate5 ? renderGate5(d.gate5) : ''}" in execution
 
@@ -54,9 +57,8 @@ def test_gate5_cards_show_business_copy_not_internal_codes():
     assert "${esc(row.code)}" not in shared
 
     asset = (JS_ROOT / "views" / "asset.js").read_text(encoding="utf-8")
-    assert "gate5?.status === 'BLOCKED'" in asset
-    assert "先补齐责任闭合" in asset
-    assert "gate5.next_actions?.[0]" in asset
+    assert "const nextAction = readiness.next_action" in asset
+    assert "gate5Blocked" not in asset
 
 
 def _modules() -> list[Path]:

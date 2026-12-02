@@ -4,7 +4,7 @@
 
 **Goal:** 将现有流程资产页收敛为“能否生成资产包—当前阻断—唯一下一步”的单一主线，保留 Gate 5 与专家明细但不让多个主题抢占首屏。
 
-**Architecture:** 只改现有 `asset.js` 与前端结构测试，不增加后端接口、数据库或新页面。资产 readiness 决定首屏结论；Gate 5 作为关键阻断来源和后续明细；经营状态、生成就绪度和原有阻断列表后置到折叠区。
+**Architecture:** 只改现有 `asset.js` 与前端结构测试，不增加后端接口、数据库或新页面。资产 readiness 决定首屏结论；Gate 5 作为关键阻断来源和后续明细；经营状态、生成就绪度和原有阻断列表后置到折叠区。后端阻断契约和现有入口共享同一 `code/context/completion`，前端只展示和跳转。
 
 **Tech Stack:** 原生 ES modules、现有 `pageShell`/`foldCard`、现有 API 和结构测试。
 
@@ -17,7 +17,9 @@
 - 不修改后端状态、API、模型发布、运行实例或责任事实。
 - 不写死 L3-032；通用 API 和通用前端结构验收为准，样本仅烟测。
 - 页面布局只走现有 `pageShell`；明细使用现有折叠/后续区块。
-- 前端不自行计算业务状态、不维护后端枚举口径。
+- 后端阻断契约和入口共享同一 `code/context/completion`，前端只展示和跳转。
+- 入口必须保留 `process_id`、`model_version_id`，并按适用情况保留 `activity_id`、`node_key`、`profile/scope`。
+- 缺口处理后必须重新调用同一 readiness，不在入口页面复制第二套关闭条件。
 
 ## Review Focus
 

@@ -874,7 +874,19 @@ def test_legacy_pointer_counts_as_mapped(client, asset_process):
     assert all(row["relation"] == "REALIZES" for row in legacy)
 
 
-def test_asset_package_blocks_unmapped_nodes(client, blank_process):
+def test_asset_readiness_blockers_use_unified_gap_contract(client, blank_process):
+    pid = blank_process["process_id"]
+    with SessionLocal() as db:
+        db.execute(delete(ProcessModelVersion).where(ProcessModelVersion.process_id == pid))
+        db.commit()
+    data = client.get(f"{API}/processes/{pid}/asset-readiness").json()
+    blocker = next(item for item in data["blockers"] if item["code"] == "MODEL_NOT_VERSIONED")
+    assert all(
+        blocker[field] for field in ("title", "reason", "action", "entry", "completion", "context")
+    )
+    assert blocker["context"]["process_id"] == pid
+    assert blocker["entry"]["params"]["process"] == pid
+
     pid = blank_process["process_id"]
     preview = client.post(f"{API}/processes/{pid}/asset-packages/compile")
     assert preview.status_code == 200, preview.text
